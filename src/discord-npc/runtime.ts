@@ -33,7 +33,8 @@ export type NpcCommand =
     }
   | { action: "availability"; alias: string; availability: "available" | "busy" | "unavailable" }
   | { action: "summon"; alias: string; reason: string }
-  | { action: "return-home" | "tasks"; alias: string }
+  | { action: "return-home"; alias: string }
+  | { action: "tasks"; alias: string }
   | { action: "task-update"; taskId: string; status: "accepted" | "active" | "blocked" | "completed" | "failed" | "cancelled"; reason?: string }
   | { action: "task-report"; taskId: string }
   | { action: "access"; targetId: string; role: "dm" | "player" | "remove" }
@@ -126,6 +127,7 @@ export function createNativeNpcRuntime(
     startedAt: number;
     http?: typeof fetch;
     inferenceHttp?: typeof fetch;
+    archiveHttp?: typeof fetch;
   },
 ) {
   const since = config.env.LW_NPC_CONTEXT_SINCE;
@@ -740,7 +742,16 @@ export function createNativeNpcRuntime(
       token: config.token,
       signal: config.signal,
       startedAt: config.startedAt,
-      native: { authorizeRoute },
+      archiveHttp: config.archiveHttp,
+      native: {
+        authorizeRoute,
+        canReadArchiveParent: async channelId => {
+          const parent = await config.port.inspect(
+            { guildId: message.guildId, channelId, threadId: null }, message.authorId,
+          ).catch(() => null);
+          return !!parent && campaignCategoryApproved(campaign, parent.categoryId);
+        },
+      },
       verifyPermissions: async () => {
         const actual = await config.port.inspect(message, message.authorId);
         return (

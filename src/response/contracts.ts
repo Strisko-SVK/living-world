@@ -12,7 +12,11 @@ import type {
 
 export const PROMPT_VERSION = "npc-speech-v1";
 export const M219_PROMPT_VERSION = "npc-speech-m219-v1";
-export type PromptVersion = typeof PROMPT_VERSION | typeof M219_PROMPT_VERSION;
+export const ARCHIVE_PROMPT_VERSION = "npc-speech-archive-v1";
+export type PromptVersion =
+  | typeof ARCHIVE_PROMPT_VERSION
+  | typeof PROMPT_VERSION
+  | typeof M219_PROMPT_VERSION;
 export const CLAIM_LEASE_MS = 600_000;
 export interface ResponseScope {
   worldId: string;
@@ -29,6 +33,10 @@ export interface ResponseOptions {
   dialogue?: {
     request: string;
     natural?: boolean;
+    archive?: {
+      route: import("../discord-npc/archive.js").ArchiveRoute;
+      sources: readonly import("../discord-npc/archive.js").ArchiveSource[];
+    };
     experimentalPrompt?: boolean;
     excerpts?: ReadonlyArray<{ player: string; speech: string }>;
     excludedText?: readonly string[];

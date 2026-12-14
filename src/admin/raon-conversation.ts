@@ -1,3 +1,4 @@
+import { ARCHIVE_PROMPT_VERSION } from "../response/contracts.js";
 import { and, eq, sql } from "drizzle-orm";
 import { selectM219History } from "../response/dialogue-context.js";
 import type { DatabaseClient } from "../db/client.js";
@@ -152,6 +153,7 @@ export function createRaonConversation(
       where i.world_id=${worldId} and i.context_id=${contextId}
         and i.source_mapping_id=${mappingId} and i.source_provider='discord'
         and i.speaker_entity_id=${playerEntityId} and i.status in ('responded','completed')
+        and (${"replyId" in query} or i.response_prompt_version is distinct from ${ARCHIVE_PROMPT_VERSION})
         and d.status='delivered' and d.ack_message_id=i.response_message_id and ${filter}
       order by d.delivered_at desc, d.id desc
       limit ${"replyId" in query ? 2 : 36}

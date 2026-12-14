@@ -1,3 +1,4 @@
+import { ARCHIVE_PROMPT_VERSION } from "../response/contracts.js";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { playerText } from "../admin/raon-conversation.js";
@@ -112,6 +113,7 @@ export async function startNpcEnrichmentWorker(
       join discord_campaign_members m on m.world_id=i.world_id and m.entity_id=i.speaker_entity_id
         and m.discord_user_id=ident.discord_user_id and m.active
       where e.interaction_id=${entry.interaction_id}
+        and i.response_prompt_version is distinct from ${ARCHIVE_PROMPT_VERSION}
         and i.discord_native_source and i.source_provider='discord'
         and i.response_text is not null and i.status in ('responded','completed')
         and i.source_guild_id is not null and i.source_message_id is not null

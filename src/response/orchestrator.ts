@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   PROMPT_VERSION,
   M219_PROMPT_VERSION,
+  ARCHIVE_PROMPT_VERSION,
   type ResponseDependencies,
   type ResponseDiagnostic,
   type ResponseOptions,
@@ -35,7 +36,12 @@ export function createNpcResponseOrchestrator(
     const started = performance.now();
     const experimental =
       options.dialogue?.natural && options.dialogue.experimentalPrompt;
-    const version = experimental ? M219_PROMPT_VERSION : PROMPT_VERSION;
+    const archive = options.dialogue?.archive;
+    const version = archive
+      ? ARCHIVE_PROMPT_VERSION
+      : experimental
+        ? M219_PROMPT_VERSION
+        : PROMPT_VERSION;
     const stageMs: Record<string, number> = {};
     let stageStarted = started;
     const mark = (name: string) => {
@@ -128,6 +134,38 @@ export function createNpcResponseOrchestrator(
             unknown
           >;
           scene.requestText = options.dialogue.request;
+          if (archive) {
+            const route = archive.route;
+            if (
+              !current.discordNativeSource ||
+              current.sourceProvider !== "discord" ||
+              route.world_id !== worldId ||
+              route.npc_id !== npcId ||
+              route.scene_id !== current.contextId ||
+              route.guild_id !== current.sourceGuildId ||
+              route.channel_id !== current.sourceChannelId ||
+              route.thread_id !== current.sourceThreadId
+            )
+              return finish({ ok: false, error: "visibility_blocked" });
+            const excluded = [
+              ...permitted.excludedText,
+              ...(options.dialogue.excludedText ?? []),
+            ];
+            permitted.sections.historicalReports = archive.sources
+              .filter(
+                (row) =>
+                  !excluded.some(
+                    (secret) =>
+                      secret.trim() &&
+                      row.content.toLowerCase().includes(secret.toLowerCase()),
+                  ),
+              )
+              .slice(0, 2)
+              .map((row) => ({
+                date: row.created_at.slice(0, 10),
+                report: row.content.slice(0, 400),
+              }));
+          }
         }
         const style = experimental
           ? "natural-v2"
@@ -167,9 +205,10 @@ export function createNpcResponseOrchestrator(
       if (options.signal?.aborted)
         return finish({ ok: false, error: "cancelled" });
       mark("promptCompose");
-      const claim = experimental
-        ? await deps.store.claim(scope, current, context, version)
-        : await deps.store.claim(scope, current, context);
+      const claim =
+        archive || experimental
+          ? await deps.store.claim(scope, current, context, version)
+          : await deps.store.claim(scope, current, context);
       if (!claim?.responseClaimId)
         return finish({ ok: false, error: "ineligible" });
       claimId = claim.responseClaimId;
