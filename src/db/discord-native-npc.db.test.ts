@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { afterAll, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -78,6 +82,9 @@ it("walks native campaign onboarding, base lifecycle, user threads and recovery 
         }
       >();
       const prompts: string[] = [];
+      const speeches: string[] = [];
+      const archiveEnv: NodeJS.ProcessEnv = {};
+      let archiveHttp: typeof fetch | undefined;
       let sequence = 0n;
 
       const port: NativeDiscordPort = {
@@ -137,6 +144,7 @@ it("walks native campaign onboarding, base lifecycle, user threads and recovery 
           const destination =
             url.searchParams.get("thread_id") ?? webhook.channel_id;
           const ackId = id(800 + sequenceCounter());
+          speeches.push(body.content);
           output.push({
             display: body.username,
             scene: destination,
@@ -209,7 +217,12 @@ it("walks native campaign onboarding, base lifecycle, user threads and recovery 
           port,
           token: "synthetic-runtime-token-for-testing",
           startedAt: Date.now(),
-          env: { LLM_PROVIDER: "raon", LLM_MAX_OUTPUT_TOKENS: "192" },
+          archiveHttp,
+          env: {
+            ...archiveEnv,
+            LLM_PROVIDER: "raon",
+            LLM_MAX_OUTPUT_TOKENS: "192",
+          },
           signal: new AbortController().signal,
           diagnose: (event) => {
             diagnostics.push([event.event, event.outcome].join(":"));
@@ -230,7 +243,11 @@ it("walks native campaign onboarding, base lifecycle, user threads and recovery 
                   message: {
                     role: "assistant",
                     content: JSON.stringify({
-                      speech: "Synthetic reply to the player.",
+                      speech: prompts
+                        .at(-1)
+                        ?.includes("Copperbell bridge closed")
+                        ? "Copperbell bridge closed at dusk."
+                        : "Synthetic reply to the player.",
                     }),
                   },
                 },
@@ -453,6 +470,82 @@ it("walks native campaign onboarding, base lifecycle, user threads and recovery 
         contextId: bound.contextId,
         npcId: npc.npcId,
       };
+      // Verified native turn, real persistence and simulated transports.
+      const dir = await mkdtemp(join(tmpdir(), "lw-archive-"));
+      try {
+        const file = join(dir, "grants.json");
+        const route = {
+          world_id: scope.worldId,
+          guild_id: guildId,
+          scene_id: scope.contextId,
+          npc_id: scope.npcId,
+          channel_id: thread.channelId,
+          thread_id: thread.threadId,
+        };
+        const content = "Copperbell bridge closed at dusk.";
+        const pin = {
+          message_id: id(999),
+          channel_id: office.channelId,
+          visibility: "scene_public",
+          sha256: createHash("sha256").update(content).digest("hex"),
+        };
+        await writeFile(file, JSON.stringify([{ ...route, sources: [pin] }]));
+        Object.assign(archiveEnv, {
+          LW_ARCHIVE_ENABLED: "1",
+          LW_ARCHIVE_TOKEN: "x".repeat(40),
+          LW_ARCHIVE_POLICY_FILE: file,
+        });
+        archiveHttp = async (_url, init) => {
+          const requested = JSON.parse(String(init?.body));
+          expect(requested).toMatchObject(route);
+          const data = JSON.stringify({
+            route,
+            version: "archive-npc-v1",
+            sources: [
+              {
+                ...pin,
+                kind: "discord_parent_message",
+                content,
+                author_id: ownerId,
+                created_at: "2026-01-02T00:00:00Z",
+                source_url:
+                  "https://discord.com/channels/" +
+                  guildId +
+                  "/" +
+                  office.channelId +
+                  "/" +
+                  pin.message_id,
+              },
+            ],
+          });
+          return new Response(data, {
+            headers: {
+              "Content-Length": String(Buffer.byteLength(data)),
+              "Content-Type": "application/json",
+            },
+          });
+        };
+        runtime = create();
+        expect(await say(thread, "What happened at the bridge?")).toBe(
+          "delivered",
+        );
+        expect(prompts.at(-1)).toContain(content);
+        expect(speeches.at(-1)).toContain(content);
+        expect(await say(privateThread, "What happened at the bridge?")).toBe(
+          "delivered",
+        );
+        expect(prompts.at(-1)).not.toContain("Copperbell");
+        await writeFile(file, "[]");
+        expect(await say(thread, "What happened at the bridge?")).toBe(
+          "delivered",
+        );
+        expect(prompts.at(-1)).not.toContain("Copperbell");
+        expect(speeches.at(-1)).not.toContain("Copperbell");
+      } finally {
+        delete archiveEnv.LW_ARCHIVE_ENABLED;
+        archiveHttp = undefined;
+        await rm(dir, { recursive: true, force: true });
+      }
       const [managed] = await tx
         .select()
         .from(sceneSpeechPolicies)

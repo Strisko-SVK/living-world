@@ -1,3 +1,4 @@
+import { archiveAdapter } from "../discord-npc/archive.js";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DatabaseClient } from "../db/client.js";
@@ -34,7 +35,11 @@ export type SelectedConversation = {
 type TurnConfig = {
   fixture: RaonFixture;
   route: SceneRoute;
-  native?: { authorizeRoute: () => Promise<boolean> };
+  native?: {
+    authorizeRoute: () => Promise<boolean>;
+    canReadArchiveParent?: (parentId: string) => Promise<boolean>;
+  };
+  archiveHttp?: typeof fetch;
   playerId: string;
   botId: string;
   policyId: string | (() => string);
@@ -352,6 +357,55 @@ export function createRaonDevTurn(
           recent: previous.recent.length,
           excerpts: previous.excerpts.length,
         });
+      // Only a verified native turn can consult the archive. Re-read grants
+      // before model access, persistence and delivery. Never reuse stale text.
+      const adapter = archiveAdapter(env, config.archiveHttp);
+      const archiveRoute = {
+        world_id: f.worldId,
+        guild_id: route.guildId,
+        npc_id: f.npcId,
+        scene_id: f.contextId,
+        channel_id: route.channelId,
+        thread_id: route.threadId,
+      };
+      const lookup = async () => {
+        const rows = await adapter.retrieve(
+          archiveRoute,
+          redact(player),
+          signal,
+        );
+        const parents = [...new Set(rows.map((r) => r.channel_id))];
+        const visible = await Promise.all(
+          parents.map(async (id) => {
+            if (id === route.channelId) return true; // Covered by verifyPermissions.
+            return (await config.native?.canReadArchiveParent?.(id)) === true;
+          }),
+        );
+        return rows.filter((r) => visible[parents.indexOf(r.channel_id)]);
+      };
+      const sources =
+        previous &&
+        config.native &&
+        env.LW_ARCHIVE_ENABLED === "1" &&
+        (env.LLM_PROVIDER === "local" || env.LLM_PROVIDER === "raon") &&
+        (await authorize()) &&
+        (await permissions())
+          ? await lookup()
+          : [];
+      if (config.native && env.LW_ARCHIVE_ENABLED === "1")
+        report("npc_archive", sources.length ? "evidence" : "no_evidence");
+      const currentEvidence = async () => {
+        if (!sources.length) return true;
+        const fresh = await lookup();
+        return sources.every((s) =>
+          fresh.some(
+            (r) =>
+              s.message_id === r.message_id &&
+              s.sha256 === r.sha256 &&
+              s.channel_id === r.channel_id,
+          ),
+        );
+      };
       const response = await pipeline.generateNpcResponse(
         f.worldId,
         f.npcId,
@@ -359,11 +413,16 @@ export function createRaonDevTurn(
         {
           signal,
           beforeAttempt: async () =>
-            (await authorize()) && (!config.native || (await permissions())),
+            (await authorize()) &&
+            (!config.native || (await permissions())) &&
+            (await currentEvidence()),
           maxResponseChars: 600,
           dialogue: previous
             ? {
                 request: redact(player).slice(0, 1200),
+                ...(sources.length && {
+                  archive: { route: archiveRoute, sources },
+                }),
                 history: safePairs(previous.recent),
                 excerpts: safePairs(previous.excerpts),
                 excludedText,
@@ -395,7 +454,11 @@ export function createRaonDevTurn(
             return { kind: "not_sent", retryable: false, retryAfterMs: 0 };
           const result = await postScopedBotReply(
             { ...source, attemptId },
-            dependencies,
+            {
+              ...dependencies,
+              revalidateAtBoundary: async () =>
+                (await authorize()) && (await currentEvidence()),
+            },
             {
               content: payload.content,
               sourceContent: message.content,
@@ -431,6 +494,7 @@ export function createRaonDevTurn(
         traceId: row.traceId,
       });
       if (
+        !sources.length &&
         delivery.status === "delivered" &&
         response.interaction.responseText
       ) {

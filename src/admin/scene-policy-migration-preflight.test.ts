@@ -49,7 +49,7 @@ const isInert = (v: ReturnType<typeof classifyMigration0018Preflight>) => {
 };
 
 describe("M2.15F read-only 0018 migration preflight", () => {
-  it("pins all reviewed migrations through 0021 and rejects drift", async () => {
+  it("pins all reviewed migrations through 0022 and rejects drift", async () => {
     const journal = JSON.parse(
       await readFile(
         new URL("../db/migrations/meta/_journal.json", import.meta.url),
@@ -77,6 +77,12 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         import.meta.url,
       ),
     );
+    const enrichmentSql = await readFile(
+      new URL(
+        "../db/migrations/0022_native_npc_turn_enrichments.sql",
+        import.meta.url,
+      ),
+    );
     expect(
       isReviewedMigrationPlan(
         journal,
@@ -84,6 +90,17 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         appendedSql,
         raonSql,
         nativeSql,
+        Buffer.concat([enrichmentSql, Buffer.from("-- drift")]),
+      ),
+    ).toBe(false);
+    expect(
+      isReviewedMigrationPlan(
+        journal,
+        originalSql,
+        appendedSql,
+        raonSql,
+        nativeSql,
+        enrichmentSql,
       ),
     ).toBe(true);
     expect(
@@ -108,6 +125,7 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         appendedSql,
         Buffer.concat([raonSql, Buffer.from("-- drift")]),
         nativeSql,
+        enrichmentSql,
       ),
     ).toBe(false);
     expect(
@@ -133,6 +151,7 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         Buffer.concat([appendedSql, Buffer.from("\n-- unapproved append\n")]),
         raonSql,
         nativeSql,
+        enrichmentSql,
       ),
     ).toBe(false);
     expect(
@@ -149,6 +168,7 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         appendedSql,
         raonSql,
         nativeSql,
+        enrichmentSql,
       ),
     ).toBe(false);
     expect(
@@ -163,6 +183,7 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         appendedSql,
         raonSql,
         nativeSql,
+        enrichmentSql,
       ),
     ).toBe(false);
     expect(
@@ -172,6 +193,7 @@ describe("M2.15F read-only 0018 migration preflight", () => {
         appendedSql,
         raonSql,
         nativeSql,
+        enrichmentSql,
       ),
     ).toBe(false);
   });

@@ -188,7 +188,7 @@ export async function startNativeNpcGateway(
   const inferenceProvider = env.LW_NPC_INFERENCE_PROVIDER ?? "raon";
   if (inferenceProvider !== "raon" && inferenceProvider !== "local")
     throw new Error("Unsupported native DEV inference provider.");
-  const inferenceEnv = {
+  const inferenceEnv: NodeJS.ProcessEnv = {
     ...env,
     LLM_PROVIDER: inferenceProvider,
     LLM_MODEL: env.LW_NPC_INFERENCE_MODEL ?? env.LLM_MODEL,
