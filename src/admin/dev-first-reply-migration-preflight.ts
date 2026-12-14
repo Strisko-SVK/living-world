@@ -6,6 +6,7 @@ import {
   expectedMigration0019When,
   expectedMigration0020When,
   expectedMigration0021When,
+  expectedMigration0022When,
   expectedMigrationTimes,
   isReviewedMigrationPlan,
 } from "./scene-policy-migration-preflight.js";
@@ -115,13 +116,14 @@ export function classifyMigration0019Preflight(
   if (!facts.migrationTablePresent)
     return result("blocked", "migration_history_missing");
   const applied = facts.appliedTimes;
-  if (applied.length < 19 || applied.length > 22)
+  if (applied.length < 19 || applied.length > 23)
     return result("blocked", "migration_history_drift");
   const expected = [
     ...expectedMigrationTimes,
     expectedMigration0019When,
     expectedMigration0020When,
     expectedMigration0021When,
+    expectedMigration0022When,
   ];
   if (applied.some((value, i) => value !== String(expected[i])))
     return result("blocked", "migration_history_drift");
@@ -162,7 +164,7 @@ export function classifyMigration0019Preflight(
 
 async function reviewedLocalMigration(): Promise<string | null> {
   try {
-    const [journalBytes, sql0018, sql0019, sql0020, sql0021] =
+    const [journalBytes, sql0018, sql0019, sql0020, sql0021, sql0022] =
       await Promise.all([
         readFile(
           new URL("../db/migrations/meta/_journal.json", import.meta.url),
@@ -191,6 +193,12 @@ async function reviewedLocalMigration(): Promise<string | null> {
             import.meta.url,
           ),
         ),
+        readFile(
+          new URL(
+            "../db/migrations/0022_native_npc_turn_enrichments.sql",
+            import.meta.url,
+          ),
+        ),
       ]);
     if (
       !isReviewedMigrationPlan(
@@ -199,6 +207,7 @@ async function reviewedLocalMigration(): Promise<string | null> {
         sql0019,
         sql0020,
         sql0021,
+        sql0022,
       )
     )
       return null;

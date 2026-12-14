@@ -22,6 +22,8 @@ export const expectedMigrationTimes = [
 
 // A reviewed append-only migration may follow 0018, but its exact SQL
 // and journal entry must also be pinned before this legacy preflight runs.
+export const expectedMigration0022When = 1795622400000;
+const approvedMigration0022Blob = "3a82c4e65501428fba118bd478f5b5cf49f98f57";
 export const expectedMigration0021When = 1795523011012;
 const approvedMigration0021Blob = "6ba295bfbac91690aab0a5283ef54ed76d2408c0";
 export const expectedMigration0020When = 1795520599894;
@@ -61,6 +63,7 @@ export function isReviewedMigrationPlan(
   appendedSql?: Uint8Array,
   raonSql?: Uint8Array,
   nativeSql?: Uint8Array,
+  enrichmentSql?: Uint8Array,
 ): boolean {
   if (
     !rawJournal ||
@@ -76,7 +79,7 @@ export function isReviewedMigrationPlan(
     journal.dialect !== "postgresql" ||
     !Array.isArray(journal.entries) ||
     journal.entries.length < 19 ||
-    journal.entries.length > 22
+    journal.entries.length > 23
   )
     return false;
 
@@ -131,7 +134,7 @@ export function isReviewedMigrationPlan(
       .digest("hex");
     if (hash !== approvedMigration0020Blob) return false;
   }
-  if (entries.length === 22) {
+  if (entries.length >= 22) {
     const extra = entries[21] as Record<string, unknown> | undefined;
     if (
       !extra ||
@@ -149,6 +152,24 @@ export function isReviewedMigrationPlan(
       .digest("hex");
     if (hash !== approvedMigration0021Blob) return false;
   }
+  if (entries.length === 23) {
+    const extra = entries[22] as Record<string, unknown> | undefined;
+    if (
+      !extra ||
+      extra.idx !== 22 ||
+      extra.version !== "7" ||
+      extra.when !== expectedMigration0022When ||
+      extra.tag !== "0022_native_npc_turn_enrichments" ||
+      extra.breakpoints !== true ||
+      !enrichmentSql
+    )
+      return false;
+    const hash = createHash("sha1")
+      .update("blob " + enrichmentSql.byteLength + String.fromCharCode(0))
+      .update(enrichmentSql)
+      .digest("hex");
+    if (hash !== approvedMigration0022Blob) return false;
+  }
   const hash = createHash("sha1")
     .update("blob " + rawSql.byteLength + String.fromCharCode(0))
     .update(rawSql)
@@ -158,42 +179,53 @@ export function isReviewedMigrationPlan(
 
 async function localMigrationPlanReviewed(): Promise<boolean> {
   try {
-    const [journalBytes, sqlBytes, appendedBytes, raonBytes, nativeBytes] =
-      await Promise.all([
-        readFile(
-          new URL("../db/migrations/meta/_journal.json", import.meta.url),
+    const [
+      journalBytes,
+      sqlBytes,
+      appendedBytes,
+      raonBytes,
+      nativeBytes,
+      enrichmentBytes,
+    ] = await Promise.all([
+      readFile(new URL("../db/migrations/meta/_journal.json", import.meta.url)),
+      readFile(
+        new URL(
+          "../db/migrations/0018_scene_speech_policies.sql",
+          import.meta.url,
         ),
-        readFile(
-          new URL(
-            "../db/migrations/0018_scene_speech_policies.sql",
-            import.meta.url,
-          ),
+      ),
+      readFile(
+        new URL(
+          "../db/migrations/0019_dev_first_reply_consents.sql",
+          import.meta.url,
         ),
-        readFile(
-          new URL(
-            "../db/migrations/0019_dev_first_reply_consents.sql",
-            import.meta.url,
-          ),
+      ),
+      readFile(
+        new URL(
+          "../db/migrations/0020_raon_conversations.sql",
+          import.meta.url,
         ),
-        readFile(
-          new URL(
-            "../db/migrations/0020_raon_conversations.sql",
-            import.meta.url,
-          ),
+      ),
+      readFile(
+        new URL(
+          "../db/migrations/0021_discord_npc_lifecycle.sql",
+          import.meta.url,
         ),
-        readFile(
-          new URL(
-            "../db/migrations/0021_discord_npc_lifecycle.sql",
-            import.meta.url,
-          ),
+      ),
+      readFile(
+        new URL(
+          "../db/migrations/0022_native_npc_turn_enrichments.sql",
+          import.meta.url,
         ),
-      ]);
+      ),
+    ]);
     return isReviewedMigrationPlan(
       JSON.parse(journalBytes.toString("utf8")),
       sqlBytes,
       appendedBytes,
       raonBytes,
       nativeBytes,
+      enrichmentBytes,
     );
   } catch {
     return false;
@@ -255,13 +287,14 @@ export function classifyMigration0018Preflight(
   if (!f.migrationTablePresent)
     return report("blocked", "migration_history_missing");
   const known = f.appliedTimes.length;
-  if (known < 18 || known > 22)
+  if (known < 18 || known > 23)
     return report("blocked", "migration_history_drift");
   const expected = [
     ...expectedMigrationTimes,
     expectedMigration0019When,
     expectedMigration0020When,
     expectedMigration0021When,
+    expectedMigration0022When,
   ];
   for (let i = 0; i < known; i += 1) {
     if (f.appliedTimes[i] !== String(expected[i]))

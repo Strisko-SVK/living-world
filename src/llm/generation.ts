@@ -194,14 +194,14 @@ export function createTextGenerator(
             signal,
           );
         } finally {
-          if ((config.provider === "raon" || config.provider === "local"))
+          if (config.provider !== "openai")
             observation.tokenCountMs =
               (observation.tokenCountMs ?? 0) +
               Math.round(performance.now() - countStarted);
         }
       };
       let inputTokens = await countInput();
-      if ((config.provider === "raon" || config.provider === "local")) {
+      if (config.provider !== "openai") {
         if (
           inputTokens + input.maxOutputTokens > config.contextTokens &&
           data.compactMessages
